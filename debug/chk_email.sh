@@ -1,32 +1,25 @@
 #!/bin/bash
 #
-# Verify email configuration for winlink using postfix
+# Verify email configuration for email using postfix
 #
 # DEBUG=1
 
 scriptname="`basename $0`"
 USER=$(whoami)
-wl2ktransport="/usr/local/bin/wl2ktelnet -s"
 
 REALNAME="ANONYMOUS"
+my_email_addr="basil@pacabunga.com"
 
-FAUXSIGN="N0ONE"
-CALLSIGN="$FAUXSIGN"
-
-sendto_wl=n7nix@winlink.org
+sendto_remote="$my_email_addr"
 sendto_local="$USER@localhost"
 ccto=
 SPOOL_FILE="/var/mail/$USER"
 
 GROUP="mail"
-TMPDIR=/home/$USER/tmp
 
-WAIT_TIME=12
-PLU_VAR_DIR="/usr/local/var/wl2k"
-outboxdir="$PLU_VAR_DIR/outbox"
+TMPDIR=/home/$USER/tmp
 INDEX_FILENAME="$TMPDIR/indexfile.txt"
 MSG_FILENAME="$TMPDIR/testmsg.txt"
-AXPORTS_FILE="/etc/ax25/axports"
 
 MUTT="/usr/bin/mutt"
 # Set boolean for this script generated email body
@@ -35,156 +28,74 @@ outboxfile_cnt=0
 
 function dbgecho { if [ ! -z "$DEBUG" ] ; then echo "$*"; fi }
 
-# ===== function callsign_axports
-# Pull a call sign from the /etc/ax25/axports file
-
-function callsign_axports () {
-   echo "Pulling callsign from axports file"
-   linecnt=$(grep -vc '^#' $AXPORTS_FILE)
-   if (( linecnt > 1 )) ; then
-      dbgecho "axports: found $linecnt lines that are not comments"
-   fi
-   # Collapse all spaces on lines that do not begin with a comment
-   getline=$(grep -v '^#' $AXPORTS_FILE | tr -s '[[:space:]] ')
-   dbgecho "axports: found line: $getline"
-
-   # Only set CALLSIGN if they haven't already been set manually
-   if [ "$CALLSIGN" = "$FAUXSIGN" ] ; then
-      CALLSIGN=$(echo $getline | cut -d ' ' -f2 | cut -d '-' -f1)
-   else
-      dbgecho "callsign_axports: Call sign already set to $CALLSIGN, would have used: $(echo $getline | cut -d ' ' -f2 | cut -d '-' -f1)"
-   fi
-}
-
-# ===== function callsign_verify
-
-function callsign_verify() {
-   if [ "$CALLSIGN" = "$FAUXSIGN" ] ; then
-      echo "$scriptname: need to edit this script with your CALLSIGN"
-      exit 1
-   fi
-
-   dbgecho "Callsign verify passed: $CALLSIGN"
-}
-
-#
-
-# ===== function chk_perm
-# Check permissions of the winlink outbox directory
-
-function chk_perm() {
-# set permissions for /usr/local/var/wl2k directory
-# Check user & group of outbox directory
-#
-{
-echo "=== test owner & group id of outbox directory"
-if [ $(stat -c "%U" $PLU_VAR_DIR) != "$USER" ]  || [ $(stat -c "%G" $PLU_VAR_DIR) != "$GROUP" ] ; then
-   echo "Outbox dir has wrong permissions: $(stat -c "%U" $PLU_VAR_DIR):$(stat -c "%G" $PLU_VAR_DIR)"
-   sudo chown -R $USER:$GROUP $PLU_VAR_DIR
-   echo "New permissions: $(stat -c "%U" $PLU_VAR_DIR):$(stat -c "%G" $PLU_VAR_DIR)"
-else
-   echo "Outbox dir permissions OK: $(stat -c "%U" $PLU_VAR_DIR):$(stat -c "%G" $PLU_VAR_DIR)"
-fi
-
-filecount=$(ls -1 ${PLU_VAR_DIR}/outbox | wc -l)
-if [ -z $filecount ] ; then
-  filecount=0
-fi
-} >> $email_logfile
-}
-
-# ===== function count_files_ob
-# count number of files in outbox
-count_files_ob() {
-{
-# dump any files in winlink outbox to log file
-if (( $filecount > 0 )) ; then
-   echo " Files in outbox: $filecount for callsign: $CALLSIGN"
-   outboxfiles=$(ls -1 ${PLU_VAR_DIR}/outbox/*_$CALLSIGN)
-   if [ ! -z "$outboxfiles" ] ; then
-      outboxfile_cnt=$(echo $outboxfiles | wc -l)
-      for filename in `echo ${outboxfiles}` ; do
-         echo "==== email: $filename"
-         cat $filename
-         echo
-      done
-   else
-      echo "No files for $CALLSIGN found"
-      ls -1 ${PLU_VAR_DIR}/outbox/
-      outboxfile_cnt=0
-   fi
-else
-   echo " No files in outbox"
-   outboxfile_cnt=0
-fi
-} >> $email_logfile
-}
-
 # ===== function send_email
 # Needs argument for who to send to
 function send_email() {
 
-sendto="$1"
+    sendto="$1"
 
-{
-# if index file doesn't exist create it & set contents to a zero
-if [ ! -e "$INDEX_FILENAME" ] ; then
-  echo "INFO: file $INDEX_FILENAME DOES NOT exist"
-  echo "0" > $INDEX_FILENAME
-fi
+    {
+    # if index file doesn't exist create it & set contents to a zero
+    if [ ! -e "$INDEX_FILENAME" ] ; then
+        echo "INFO: file $INDEX_FILENAME DOES NOT exist"
+        echo "0" > $INDEX_FILENAME
+    fi
 
-# Load the test index
-testindex=$(cat $INDEX_FILENAME)
+    # Load the test index
+    testindex=$(cat $INDEX_FILENAME)
 
-# Look for a file to make email body
-#   - if it doesn't exist make something up
-if [ ! -e "$MSG_FILENAME" ] ;then
-{
-  echo "Sent on: $(date "+%m/%d %T %Z")"
-  echo "/$(whoami)"
-  bgenbody="true"
+    # Look for a file to make email body
+    #   - if it doesn't exist make something up
+    if [ ! -e "$MSG_FILENAME" ] ;then
+    {
+        echo "Sent on: $(date "+%m/%d %T %Z")"
+        echo "/$(whoami)"
+        bgenbody="true"
+    } > $MSG_FILENAME
+    fi
 
-} > $MSG_FILENAME
-fi
+    # get the test file size
+    FILESIZE=$(stat -c%s "$MSG_FILENAME")
+    echo "Test $(date "+%m/%d/%y") #$testindex, File size of $MSG_FILENAME = $FILESIZE"
 
-# get the test file size
-FILESIZE=$(stat -c%s "$MSG_FILENAME")
-echo "Test $(date "+%m/%d/%y") #$testindex, File size of $MSG_FILENAME = $FILESIZE"
+    subject="test email $(hostname) $(date "+%m/%d/%y"), size: $FILESIZE, #$testindex"
 
-subject="//WL2K $(hostname) plu $(date "+%m/%d/%y"), size: $FILESIZE, #$testindex"
+    echo "$subject"
 
-echo "$subject"
-echo "plu outbox owner: $(stat -c '%U' /usr/local/var/wl2k) $(stat -c '%G' /usr/local/var/wl2k/outbox)"
+    # Test if Cc: is used
+    if [[ -z "$ccto" ]] ; then
+        $MUTT -s "$subject" $sendto < $MSG_FILENAME
+    else
+        $MUTT -s "$subject" -c $ccto $sendto < $MSG_FILENAME
+    fi
 
-# Test if Cc: is used
-if [[ -z "$ccto" ]] ; then
-   $MUTT -s "$subject" $sendto < $MSG_FILENAME
-else
-   $MUTT -s "$subject" -c $ccto $sendto < $MSG_FILENAME
-fi
+    # increment the index
+    let testindex=$testindex+1
 
-# increment the index
-let testindex=$testindex+1
+    # Write new index back out to index file
+    echo "$testindex" > $INDEX_FILENAME
 
-# Write new index back out to index file
-echo "$testindex" > $INDEX_FILENAME
-
-# If this script generated the mail body delete the temporary file.
-if  [ "$bgenbody" = "true" ] ; then
-   rm "$MSG_FILENAME"
-fi
-echo "email generation for $sendto finished."
-} >> $email_logfile
+    # If this script generated the mail body delete the temporary file.
+    if  [ "$bgenbody" = "true" ] ; then
+        rm "$MSG_FILENAME"
+    fi
+    echo "email generation for $sendto finished."
+    } >> $email_logfile
 }
 
-# ===== function
+# ===== function get_last_maillog
+#
+# May have to use:
+#        journalctl SYSLOG_FACILITY=2
+# instead of:
+#       /var/log/mail.log
+
 get_last_maillog() {
    filename="/var/log/mail.log"
    last_ml=$(tail -n1 $filename)
    last_ln=$(wc -l $filename | cut -d ' ' -f1)
    echo "last line mail log[$last_ln]: $last_ml" >> $email_logfile
 }
-
 
 # ===== function get_mail_log
 dump_maillog() {
@@ -215,7 +126,7 @@ dump_maillog() {
 # ===== function dump_files
 dump_files() {
 
-filelist="/etc/hostname /etc/hosts /etc/postfix/main.cf /usr/local/etc/wl2k.conf /var/mail/$USER"
+filelist="/etc/hostname /etc/hosts /etc/postfix/main.cf /var/mail/$USER"
 {
    for fname in `echo ${filelist}` ; do
 
@@ -284,7 +195,7 @@ if [ ! -f "$muttcfg_file" ] ; then
    echo "Creating a new .muttrc file" >> $email_logfile
    cat << 'EOT' > $muttcfg_file
 set editor="nano"			# light weight emacs type editor
-set hostname="winlink.org"
+set hostname="pacabunga.com"
 set alias_file=~/.mutt/aliases	# if you have an aliases file:
 #source $alias_file		# load aliases
 
@@ -335,11 +246,13 @@ EOT
 
 {
 #   echo "set spoolfile=/var/mail/$USER"
-   echo "set from=$CALLSIGN@winlink.org	# set default 'from:' address"
+   echo "set from=$my_email_addr    # set default 'from:' address"
    echo "set realname=\"$REALNAME\""
-   echo "my_hdr Reply-To: $CALLSIGN@winlink.org"
+   echo "my_hdr Reply-To: $my_email_addr"
 } >> $muttcfg_file
+
 else
+
     echo ".muttrc file already exists" >> $email_logfile
     realname=$(grep -i "set realname" $muttcfg_file | cut -d '=' -f2)
 
@@ -353,54 +266,6 @@ else
 fi
 
 chown $USER:$USER $muttcfg_file
-}
-
-# ===== function outbox_check()
-# Send msg & check for it in outbox
-
-outbox_check() {
-
-filecount_diff=0
-
-# Postfix takes a while to deposit mail in outbox
-
-filecountaf=$(ls -1 $outboxdir | wc -l)
-
-if [ -z $filecountaf ] ; then
-  filecountaf=0
-fi
-
-# Initialize current time
-time_start=$(date +"%s")
-
-# Loop until new file appears in outbox or it times out
-while :
-do
-   filecountaf=$(ls -1 $outboxdir | wc -l)
-
-   if [ -z $filecountaf ] ; then
-      filecountaf=0
-   fi
-
-   if (( filecountaf > filecountb4 )) ; then
-      break;
-   fi
-
-   time_current=$(date +"%s")
-   timediff=$(($time_current - $time_start))
-   if (( timediff > WAIT_TIME )) ; then
-      break;
-   fi
-done
-
-echo "file count b4: $filecountb4  after: $filecountaf in $timediff seconds"
-
-filecount_diff=$((filecountaf - filecountb4))
-if ((filecount_diff == 0)) ; then
-   echo "Error: no change in filecount"
-fi
-
-return $filecount_diff
 }
 
 # ===== main
@@ -442,40 +307,39 @@ if [ $? -ne 0 ] ; then
    fi
 fi
 
-# Variables CALLSIGN & REALNAME are required by mutt
-# Check if the callsign has been manually set in this script
-dbgecho "Check callsign1 $CALLSIGN"
+#default sendto address
+sendto_addr="$sendto_local"
 
-if [ "${CALLSIGN}" = "$FAUXSIGN" ] ; then
-    callsign_axports
-else
-    echo "CALLSIGN not $FAUXSIGN, $CALLSIGN"
-fi
+# if there are any args then parse them
+while [[ $# -gt 0 ]] ; do
+   key="$1"
 
-echo "Call sign set to $CALLSIGN"
+   case $key in
+      -d|--debug)
+        DEBUG=1
+        echo "Set debug flag"
+        ;;
+      -l|--local)
+        sendto_addr="$sendto_local"
+        ;;
+      -r|--remote)
+        sendto_addr="$sendto_remote"
+        ;;
+      *)
+	echo "Unknown command line option: $key"
+	usaged
+	exit 1
+	;;
+   esac
+shift # past argument or value
+done
 
-callsign_verify
-
+echo " ==== send email to: $sendto_addr"  >> $email_logfile
+send_email $sendto_addr
 chk_spool_file
 config_mutt
 get_last_maillog
-echo " ==== chk_perm 1" >> $email_logfile
-chk_perm
-count_files_ob
 
-# remove any old messages to be sent
-if (( outboxfile_cnt > 0 )) ; then
-   # purge the winlink outbox of old emails
-   rm $PLU_VAR_DIR/outbox/*_$CALLSIGN
-fi
-
-echo " ==== send email to: $sendto_wl" >> $email_logfile
-send_email $sendto_wl
-echo " ==== send email to: $sendto_local"  >> $email_logfile
-send_email $sendto_local
-echo " ==== chk_perm 2" >> $email_logfile
-chk_perm
-count_files_ob
 
 echo " ==== dump_maillog"  >> $email_logfile
 dump_maillog
@@ -483,30 +347,5 @@ dump_files
 
 echo | tee -a $email_logfile
 echo "$scriptname finished: $(date)" | tee -a $email_logfile
-
-# Count number of files in outbox directory
-filecountb4=$(ls -1 $outboxdir | wc -l)
-if [ -z $filecountb4 ] ; then
-  filecountb4=0
-fi
-
-# Do not want to see your Winlink password
-sed -i -e "/wl2k-password/ s/wl2k-password=.*/wl2k-password=notyourpassword/" $email_logfile
-
-cp $email_logfile $MSG_FILENAME
-send_email $sendto_wl
-
-# Check if any mail is in outbox
-
-outbox_check
-if [ "$?" -gt 0 ] ; then
-   $wl2ktransport
-   retcode=$?
-   if [ "$retcode" -ne 0 ]; then
-      echo "$scriptname: $(date): $(basename $wl2ktransport) returned $retcode"
-   fi
-else
-   echo "$scriptname: $(date): No mail found in winlink outbox"
-fi
 
 exit 0
