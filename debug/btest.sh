@@ -28,6 +28,7 @@ CALLSIGN="$NULL_CALLSIGN"
 #AX25PORT="NOPORT"
 AX25PORT="udr0"
 SID="11"
+location="sta41"
 
 verbose="false"
 # boolean for using gpsd sentence instead of nmea sentence
@@ -164,9 +165,17 @@ function is_gps_sentence() {
 
 # ===== function set_canned_location
 function set_canned_location() {
+
     lat="4830.00"
-    latdir="N"
     lon="12250.00"
+
+    # 48.48446420957456, -122.90195603155877
+    
+    if [ "$location" == "sta41" ] ; then
+        lat="4831.31"
+        lon="12254.62"
+    fi
+    latdir="N"
     londir="W"
 }
 
